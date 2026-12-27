@@ -10,11 +10,19 @@ validation rows, and saves the winning Pipeline to `artifacts/deliveryiq_v1.jobl
 
 from pathlib import Path
 import joblib
+import numpy as np
 import pandas as pd
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import average_precision_score, f1_score, precision_score, recall_score
+from sklearn.metrics import (
+    average_precision_score,
+    confusion_matrix,
+    f1_score,
+    fbeta_score,
+    precision_score,
+    recall_score,
+)
 from sklearn.model_selection import train_test_split
 from sklearn.tree import DecisionTreeClassifier
 
@@ -23,6 +31,19 @@ from pipeline import SAFE_FEATURES, TARGET_COL, add_domain_features, build_pipel
 ROOT = Path(__file__).resolve().parent
 DATA_PATH = ROOT / "data" / "delivery_orders.csv"
 ARTIFACT_PATH = ROOT / "artifacts" / "deliveryiq_v1.joblib"
+
+# Added by Maaz: candidate warning cutoffs that are tried on the validation rows
+CUTOFFS = [round(c, 2) for c in np.arange(0.10, 0.91, 0.05)]
+
+
+# Added by Maaz: print the confusion matrix (TN, FP, FN, TP) plus precision, recall and F1 at one cutoff
+def report_at_cutoff(y_true, prob_late, cutoff: float) -> None:
+    preds = (prob_late >= cutoff).astype(int)
+    tn, fp, fn, tp = confusion_matrix(y_true, preds, labels=[0, 1]).ravel()
+    print(f"TN={tn}  FP={fp}  FN={fn}  TP={tp}")
+    print(f"Precision={precision_score(y_true, preds, zero_division=0):.2f}  "
+          f"Recall={recall_score(y_true, preds, zero_division=0):.2f}  "
+          f"F1={f1_score(y_true, preds, zero_division=0):.2f}")
 
 
 def train_and_save() -> pd.DataFrame:
@@ -109,6 +130,20 @@ def train_and_save() -> pd.DataFrame:
     print("=== DeliveryIQ Validation Scoreboard ===")
     print(scoreboard.to_string(index=False))
     print(f"\nSaved winner ({best_name}, val F1={best_f1:.2f}) -> {ARTIFACT_PATH}")
+
+    # Added by Maaz: choose the cutoff on VALIDATION rows only
+    # A missed late order (FN) means cold food and an angry customer, while a false alarm (FP) only costs
+    # a small voucher, so recall counts twice as much as precision (F2 score)
+    val_prob = best_pipe.predict_proba(X_val)[:, 1]
+    chosen_cutoff, best_f2 = CUTOFFS[0], -1.0
+    for cutoff in CUTOFFS:
+        f2 = fbeta_score(y_val, (val_prob >= cutoff).astype(int), beta=2, zero_division=0)
+        if f2 > best_f2:
+            chosen_cutoff, best_f2 = cutoff, f2
+
+    print(f"\n=== Validation result at chosen cutoff = {chosen_cutoff:.2f} ===")
+    report_at_cutoff(y_val, val_prob, chosen_cutoff)
+
     return scoreboard
 
 
