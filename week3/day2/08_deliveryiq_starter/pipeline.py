@@ -12,21 +12,46 @@ from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
-SAFE_FEATURES = [
+# SAFE_FEATURES = [
+#     "distance_km",
+#     "item_count",
+#     "estimated_prep_mins",
+#     "is_rainy",
+#     "is_peak_hour",
+# ]
+# TARGET_COL = "is_late"
+
+# Added by Maaz: PROBLEM FRAMING
+# Target y: is_late (1 = the order arrives more than 30 minutes late, 0 = on time).
+# Prediction moment: right after checkout so only clues known at checkout may be used as features
+TARGET_COL = "is_late"
+
+# Safe features X: all of these are known at checkout
+NUMERIC_FEATURES = [
     "distance_km",
     "item_count",
     "estimated_prep_mins",
-    "is_rainy",
-    "is_peak_hour",
+    "estimated_total_mins",  
 ]
-TARGET_COL = "is_late"
+
+# is_rainy and is_peak_hour are 0/1 flags so they are treated as categories and one-hot encoded
+CATEGORICAL_FEATURES = ["is_rainy", "is_peak_hour"]
+SAFE_FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+
+# Added by Maaz: LEAKAGE CHECK - columns rejected from X 
+REJECTED_COLUMNS = {
+    "delivery_mins": "Future leakage: is_late is defined as delivery_mins > 30, so it IS the answer.",
+    "actual_prep_mins": "Future leakage: only known after the kitchen finishes, not at checkout.",
+    "order_id": "Identifier: no predictive meaning and it would let the model memorise rows.",
+}
 
 
 def add_domain_features(df: pd.DataFrame) -> pd.DataFrame:
     """Return a copy of df with checkout-safe derived features."""
     out = df.copy()
-    # TODO 1: Add one checkout-safe domain feature (e.g., estimated_total_mins = estimated_prep_mins + 2 * distance_km)
-    # and include its column name in numeric_features inside build_pipeline().
+    # Edited by Maaz: estimated_total_mins = prep time + 2 minutes per km of distance
+    # It only uses checkout-safe columns so it cannot leak the outcome.
+    out["estimated_total_mins"] = out["estimated_prep_mins"] + 2 * out["distance_km"]
     return out
 
 
