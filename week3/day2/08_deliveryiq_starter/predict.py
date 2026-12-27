@@ -9,6 +9,7 @@ Pydantic before calling `.predict_proba()`, and scores `data/new_orders.csv`.
 """
 
 from pathlib import Path
+import logging
 import joblib
 import pandas as pd
 from pydantic import BaseModel, Field, ValidationError
@@ -20,6 +21,13 @@ ARTIFACT_PATH = ROOT / "artifacts" / "deliveryiq_v1.joblib"
 NEW_ORDERS_PATH = ROOT / "data" / "new_orders.csv"
 
 
+# Added by Maaz: warning cutoff chosen on validation rows in train.py (F2 score: a missed late order
+# is worse than a false alarm, so recall counts twice as much as precision)
+DEFAULT_THRESHOLD = 0.25
+
+logger = logging.getLogger("deliveryiq")
+
+
 class OrderInput(BaseModel):
     """Schema enforced before any order reaches the ML pipeline."""
     distance_km: float = Field(..., gt=0, le=50)
@@ -29,7 +37,7 @@ class OrderInput(BaseModel):
     is_peak_hour: int = Field(..., ge=0, le=1)
 
 
-def score_order(raw_order: dict, threshold: float = 0.35, model=None) -> dict:
+def score_order(raw_order: dict, threshold: float = DEFAULT_THRESHOLD, model=None) -> dict:
     """Validate one checkout order with Pydantic and return late probability + warning flag."""
     valid = OrderInput(**raw_order)
     pipe = model if model is not None else joblib.load(ARTIFACT_PATH)
@@ -41,7 +49,7 @@ def score_order(raw_order: dict, threshold: float = 0.35, model=None) -> dict:
     }
 
 
-def score_csv(csv_path: Path, threshold: float = 0.35) -> pd.DataFrame:
+def score_csv(csv_path: Path, threshold: float = DEFAULT_THRESHOLD) -> pd.DataFrame:
     """Batch-score a CSV, rejecting invalid rows cleanly instead of crashing."""
     pipe = joblib.load(ARTIFACT_PATH)
     df = pd.read_csv(csv_path)
@@ -50,15 +58,23 @@ def score_csv(csv_path: Path, threshold: float = 0.35) -> pd.DataFrame:
         try:
             scored = score_order(row.to_dict(), threshold=threshold, model=pipe)
             results.append({**row.to_dict(), **scored, "status": "OK"})
+    
         except ValidationError as err:
-            # TODO 3: Log rejected rows cleanly for ops monitoring.
-            results.append({**row.to_dict(), "prob_late": None, "warn_late": False, "status": f"REJECTED: {err.errors()[0]['msg']}"})
-    return pd.DataFrame(results)
+            # Edited by Maaz: log every rejected row with its row number field and reason
+            reason = "; ".join(f"{'.'.join(str(part) for part in e['loc'])}: {e['msg']}" for e in err.errors())
+            logger.warning("Rejected row %s: %s", idx, reason)
+            results.append({**row.to_dict(), "prob_late": None, "warn_late": False, "status": f"REJECTED: {reason}"})
+
+    scored_df = pd.DataFrame(results)
+    rejected_count = int((scored_df["status"] != "OK").sum())
+    logger.info("Scored %d rows, rejected %d invalid rows.", len(scored_df), rejected_count)
+    return scored_df
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     if not ARTIFACT_PATH.exists():
         raise FileNotFoundError("Run `python week3/day2/08_deliveryiq_starter/train.py` first.")
-    scored_df = score_csv(NEW_ORDERS_PATH, threshold=0.35)
+    scored_df = score_csv(NEW_ORDERS_PATH, threshold=DEFAULT_THRESHOLD)
     print("=== Batch Inference Results (data/new_orders.csv) ===")
     print(scored_df.to_string(index=False))
