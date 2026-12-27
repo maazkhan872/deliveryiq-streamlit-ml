@@ -14,7 +14,7 @@ import pandas as pd
 from sklearn.dummy import DummyClassifier
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LogisticRegression
-from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.metrics import average_precision_score, f1_score, precision_score, recall_score
 from sklearn.model_selection import train_test_split
 from sklearn.tree import DecisionTreeClassifier
 
@@ -39,32 +39,65 @@ def train_and_save() -> pd.DataFrame:
         X_pool, y_pool, test_size=0.25, random_state=42, stratify=y_pool
     )
 
-    # TODO 2: Compare additional hyperparameters (e.g., DecisionTree depth or RandomForest max_depth)
-    # and document your winning choice in MODEL_CARD.md.
+    # Edited by Maaz: compare hyperparameters on the exact same validation split,
+    # then keep the best depth for each model family
+    tuning_rows = []
+    best_tree_depth, best_tree_f1 = None, -1.0
+    for depth in [2, 3, 4, 5]:
+        tree = build_pipeline(DecisionTreeClassifier(max_depth=depth, random_state=42)).fit(X_train, y_train)
+        tree_f1 = f1_score(y_val, tree.predict(X_val), zero_division=0)
+        tuning_rows.append({"Model": "DecisionTree", "max_depth": str(depth), "Val F1": round(tree_f1, 2)})
+        if tree_f1 > best_tree_f1:
+            best_tree_depth, best_tree_f1 = depth, tree_f1
+
+    best_forest_depth, best_forest_f1 = None, -1.0
+    for depth in [3, 5, None]:
+        forest = build_pipeline(
+            RandomForestClassifier(n_estimators=100, max_depth=depth, random_state=42)
+        ).fit(X_train, y_train)
+        forest_f1 = f1_score(y_val, forest.predict(X_val), zero_division=0)
+        tuning_rows.append({"Model": "RandomForest(100)", "max_depth": str(depth), "Val F1": round(forest_f1, 2)})
+        if forest_f1 > best_forest_f1:
+            best_forest_depth, best_forest_f1 = depth, forest_f1
+
+    print("=== Hyperparameter Check (validation only) ===")
+    print(pd.DataFrame(tuning_rows).to_string(index=False))
+    print()
+
     candidates = [
         ("DummyClassifier", DummyClassifier(strategy="most_frequent")),
         ("LogisticRegression", LogisticRegression(max_iter=1000)),
-        ("DecisionTree(depth=3)", DecisionTreeClassifier(max_depth=3, random_state=42)),
-        ("RandomForest(100)", RandomForestClassifier(n_estimators=100, random_state=42)),
+        (f"DecisionTree(depth={best_tree_depth})", DecisionTreeClassifier(max_depth=best_tree_depth, random_state=42)),
+        (
+            f"RandomForest(100, depth={best_forest_depth})",
+            RandomForestClassifier(n_estimators=100, max_depth=best_forest_depth, random_state=42),
+        ),
     ]
 
     rows = []
     best_name = ""
     best_f1 = -1.0
+    best_ap = -1.0
     best_pipe = None
 
     for name, clf in candidates:
         pipe = build_pipeline(clf).fit(X_train, y_train)
         val_preds = pipe.predict(X_val)
         val_f1 = f1_score(y_val, val_preds, zero_division=0)
+        # Added by Maaz: average precision (PR-AUC) checks how well the probabilities rank late orders
+        # above on-time ones. It is the standard ranking score when late orders are rare (about 12%),
+        # and it is used only to break F1 ties, because the app works with probabilities and a cutoff
+        val_ap = average_precision_score(y_val, pipe.predict_proba(X_val)[:, 1])
         rows.append({
             "Model": name,
             "Val Precision": round(precision_score(y_val, val_preds, zero_division=0), 2),
             "Val Recall": round(recall_score(y_val, val_preds, zero_division=0), 2),
             "Val F1": round(val_f1, 2),
+            "Val Avg Precision": round(val_ap, 2),
         })
-        if name != "DummyClassifier" and val_f1 > best_f1:
+        if name != "DummyClassifier" and (val_f1, val_ap) > (best_f1, best_ap):
             best_f1 = val_f1
+            best_ap = val_ap
             best_name = name
             best_pipe = pipe
 
