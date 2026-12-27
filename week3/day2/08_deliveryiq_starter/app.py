@@ -10,7 +10,7 @@ import joblib
 import pandas as pd
 import streamlit as st
 
-from predict import ARTIFACT_PATH, score_order
+from predict import ARTIFACT_PATH, DEFAULT_THRESHOLD, score_csv, score_order
 
 st.set_page_config(page_title="DeliveryIQ", layout="wide")
 st.title("DeliveryIQ: QuickBite Late-Delivery Warning App")
@@ -28,7 +28,7 @@ def load_model():
 
 
 model = load_model()
-threshold = st.slider("Warning probability cutoff (tune on validation!)", 0.10, 0.90, 0.35, 0.05)
+threshold = st.slider("Warning probability cutoff (tune on validation!)", 0.10, 0.90, DEFAULT_THRESHOLD, 0.05)
 
 col1, col2, col3, col4, col5 = st.columns(5)
 with col1:
@@ -59,8 +59,26 @@ m1, m2 = st.columns(2)
 m1.metric("Predicted Late Probability (fixed for these inputs)", f"{result['prob_late']:.1%}")
 m2.metric(f"Decision (bar = {threshold:.0%})", label)
 
-# TODO 4: Add a CSV upload section using `st.file_uploader` to batch-score multiple orders
-# and display the Model Card summary from MODEL_CARD.md.
+# Edited by Maaz (TODO 4): batch scoring. Upload a CSV of orders and score every row with the same cutoff.
+st.divider()
+st.subheader("Batch Scoring: Upload a CSV of Orders")
+st.caption(
+    "Required columns: distance_km, item_count, estimated_prep_mins, is_rainy, is_peak_hour. "
+    "Invalid rows are rejected with a reason instead of crashing the app."
+)
+uploaded_file = st.file_uploader("Upload orders CSV", type=["csv"])
+if uploaded_file is not None:
+    try:
+        batch_df = score_csv(uploaded_file, threshold=threshold)
+    except (pd.errors.EmptyDataError, pd.errors.ParserError, UnicodeDecodeError):
+        st.error("Could not read this file. Please upload a valid CSV with a header row.")
+    else:
+        rejected_rows = int((batch_df["status"] != "OK").sum())
+        b1, b2, b3 = st.columns(3)
+        b1.metric("Rows scored", len(batch_df) - rejected_rows)
+        b2.metric("Late-risk warnings", int(batch_df["warn_late"].sum()))
+        b3.metric("Rows rejected", rejected_rows)
+        st.dataframe(batch_df, width="stretch", hide_index=True)
 st.divider()
 model_card_path = Path(__file__).resolve().parent / "MODEL_CARD.md"
 with st.expander("View Model Card"):
