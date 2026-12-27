@@ -144,6 +144,24 @@ def train_and_save() -> pd.DataFrame:
     print(f"\n=== Validation result at chosen cutoff = {chosen_cutoff:.2f} ===")
     report_at_cutoff(y_val, val_prob, chosen_cutoff)
 
+    
+    # Added by Maaz: look at one false alarm (FP) and one missed late order (FN)
+    val_preds = (val_prob >= chosen_cutoff).astype(int)
+    review = X_val.copy()
+    review["prob_late"] = val_prob.round(3)
+    review["actual_is_late"] = y_val
+    false_alarm = review[(val_preds == 1) & (y_val == 0)].sort_values("prob_late", ascending=False).head(1)
+    missed_late = review[(val_preds == 0) & (y_val == 1)].sort_values("prob_late").head(1)
+    print("\n--- Example false alarm (FP): warned, but the order arrived on time ---")
+    print(false_alarm.to_string())
+    print("\n--- Example missed late order (FN): no warning, but the order was late ---")
+    print(missed_late.to_string())
+
+    # Added by Maaz: the sealed test rows are used ONCE after the model and cutoff are locked
+    test_prob = best_pipe.predict_proba(X_test)[:, 1]
+    print(f"\n=== Sealed TEST result (used once) at cutoff = {chosen_cutoff:.2f} ===")
+    report_at_cutoff(y_test, test_prob, chosen_cutoff)
+
     return scoreboard
 
 
