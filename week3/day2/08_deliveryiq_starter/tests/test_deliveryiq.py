@@ -73,3 +73,29 @@ def test_pipeline_contains_imputer_encoder_and_scaler():
     assert isinstance(prep, ColumnTransformer)
     step_types = {type(step) for _, transformer, _ in prep.transformers for _, step in transformer.steps}
     assert {SimpleImputer, OneHotEncoder, StandardScaler} <= step_types
+
+
+# Group 2: training and the saved model (Deliverables 2, 4 and 6) ----
+def test_training_is_reproducible(trained_scoreboard):
+    """Fixed random_state=42 means two training runs give the identical scoreboard."""
+    pd.testing.assert_frame_equal(trained_scoreboard, train.train_and_save())
+
+
+def test_scoreboard_has_baseline_and_real_models(trained_scoreboard):
+    """A Dummy baseline plus at least 2 real models, and a real model beats the baseline."""
+    assert trained_scoreboard["Model"].iloc[0] == "DummyClassifier"
+    assert len(trained_scoreboard) >= 3
+    assert trained_scoreboard["Val F1"].iloc[1:].max() > trained_scoreboard["Val F1"].iloc[0]
+
+
+def test_saved_pipeline_reloads_and_predicts(trained_scoreboard):
+    """joblib.load gives back a full Pipeline that returns a probability between 0 and 1."""
+    model = joblib.load(train.ARTIFACT_PATH)
+    row = pipeline.add_domain_features(pd.DataFrame([VALID_ORDER]))[pipeline.SAFE_FEATURES]
+    assert 0.0 <= model.predict_proba(row)[0, 1] <= 1.0
+
+
+def test_cutoff_controls_the_warning(trained_scoreboard):
+    """A cutoff of 0 always warns and a cutoff above 1 never warns."""
+    assert predict.score_order(VALID_ORDER, threshold=0.0)["warn_late"]
+    assert not predict.score_order(VALID_ORDER, threshold=1.01)["warn_late"]
