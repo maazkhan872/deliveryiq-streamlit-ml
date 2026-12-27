@@ -1,3 +1,10 @@
+"""
+DeliveryIQ - File 1 of 4: pipeline.py
+=====================================
+Defines the target, the checkout-safe features, the rejected (leaky) columns and the
+leak-free preprocessing + classifier Pipeline.
+"""
+
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer

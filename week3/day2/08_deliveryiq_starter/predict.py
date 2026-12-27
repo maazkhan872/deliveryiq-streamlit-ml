@@ -1,11 +1,11 @@
 """
-DeliveryIQ Starter (Class 5 TA Sprint) - File 3 of 4: predict.py
-================================================================
+DeliveryIQ - File 3 of 4: predict.py
+====================================
 Run from repo root (after train.py):
   python week3/day2/08_deliveryiq_starter/predict.py
 
-Loads `artifacts/deliveryiq_v1.joblib` in a fresh process, validates each order with
-Pydantic before calling `.predict_proba()`, and scores `data/new_orders.csv`.
+Loads `artifacts/deliveryiq_v1.joblib`, validates each order with Pydantic before calling
+`.predict_proba()`, logs rejected rows, and scores `data/new_orders.csv`.
 """
 
 from pathlib import Path

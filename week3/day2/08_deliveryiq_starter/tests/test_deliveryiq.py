@@ -1,4 +1,4 @@
-"""Unit tests for the DeliveryIQ 4-file starter."""
+"""Unit tests for DeliveryIQ: leakage, pipeline, training, saved model and input validation."""
 
 import logging
 import sys

@@ -1,11 +1,13 @@
 """
-DeliveryIQ Starter (Class 5 TA Sprint) - File 2 of 4: train.py
-==============================================================
+DeliveryIQ - File 2 of 4: train.py
+==================================
 Run from repo root:
   python week3/day2/08_deliveryiq_starter/train.py
 
-Splits data cleanly (60/20/20 stratified), compares baseline vs candidate models on
-validation rows, and saves the winning Pipeline to `artifacts/deliveryiq_v1.joblib`.
+Splits data cleanly (60/20/20 stratified, random_state=42), tunes and compares a baseline and
+candidate models on the validation rows, chooses the warning cutoff, shows one false alarm and
+one missed late order, evaluates the sealed test rows once, and saves the winning Pipeline to
+`artifacts/deliveryiq_v1.joblib`.
 """
 
 from pathlib import Path

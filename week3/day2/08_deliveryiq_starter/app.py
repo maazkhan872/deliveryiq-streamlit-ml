@@ -1,6 +1,6 @@
 """
-DeliveryIQ Starter (Class 5 TA Sprint) - File 4 of 4: app.py
-============================================================
+DeliveryIQ - File 4 of 4: app.py
+================================
 Run from repo root (after train.py):
   streamlit run week3/day2/08_deliveryiq_starter/app.py
 """
