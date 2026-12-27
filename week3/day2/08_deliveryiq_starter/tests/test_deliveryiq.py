@@ -99,3 +99,46 @@ def test_cutoff_controls_the_warning(trained_scoreboard):
     """A cutoff of 0 always warns and a cutoff above 1 never warns."""
     assert predict.score_order(VALID_ORDER, threshold=0.0)["warn_late"]
     assert not predict.score_order(VALID_ORDER, threshold=1.01)["warn_late"]
+
+
+# Group 3: input validation before .predict_proba() (Deliverable 6) ----
+@pytest.mark.parametrize(
+    "field, bad_value",
+    [
+        ("distance_km", -5.0),
+        ("distance_km", 0),
+        ("distance_km", 80),
+        ("item_count", 0),
+        ("estimated_prep_mins", 500),
+        ("is_rainy", 2),
+        ("is_peak_hour", -1),
+    ],
+)
+def test_out_of_range_inputs_rejected(field, bad_value):
+    """Out-of-range values are rejected before the model is ever called."""
+    with pytest.raises(ValidationError):
+        predict.score_order({**VALID_ORDER, field: bad_value})
+
+
+def test_missing_field_rejected():
+    """An order without distance_km is rejected."""
+    order = {key: value for key, value in VALID_ORDER.items() if key != "distance_km"}
+    with pytest.raises(ValidationError):
+        predict.score_order(order)
+
+
+def test_batch_csv_rejects_bad_rows_without_crashing(trained_scoreboard, tmp_path, caplog):
+    """Bad CSV rows get a REJECTED status and a log line, and the good row is still scored."""
+    csv_path = tmp_path / "orders.csv"
+    pd.DataFrame([VALID_ORDER, {**VALID_ORDER, "distance_km": -5.0}, {**VALID_ORDER, "is_rainy": 2}]).to_csv(
+        csv_path, index=False
+    )
+
+    with caplog.at_level(logging.WARNING, logger="deliveryiq"):
+        scored = predict.score_csv(csv_path, threshold=0.25)
+
+    statuses = scored["status"].tolist()
+    assert statuses[0] == "OK"
+    assert all(status.startswith("REJECTED") for status in statuses[1:])
+    assert scored["prob_late"].iloc[1:].isna().all()
+    assert "Rejected row 1" in caplog.text
