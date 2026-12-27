@@ -1,25 +1,11 @@
-"""
-DeliveryIQ Starter (Class 5 TA Sprint) - File 1 of 4: pipeline.py
-=================================================================
-Builds the leak-free preprocessing + classifier Pipeline.
-Students complete TODO 1 to add a domain feature or tune preprocessing.
-"""
-
 import pandas as pd
 from sklearn.compose import ColumnTransformer
 from sklearn.impute import SimpleImputer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
-from sklearn.preprocessing import StandardScaler
+#from sklearn.preprocessing import StandardScaler
+from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
-# SAFE_FEATURES = [
-#     "distance_km",
-#     "item_count",
-#     "estimated_prep_mins",
-#     "is_rainy",
-#     "is_peak_hour",
-# ]
-# TARGET_COL = "is_late"
 
 # Added by Maaz: PROBLEM FRAMING
 # Target y: is_late (1 = the order arrives more than 30 minutes late, 0 = on time).
@@ -56,16 +42,23 @@ def add_domain_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def build_pipeline(classifier=None) -> Pipeline:
-    """Wrap numeric imputation + scaling and a classifier in one leak-free Pipeline."""
+    """Wrap imputation, one-hot encoding, scaling and a classifier in one leak-free Pipeline."""
     if classifier is None:
         classifier = LogisticRegression(max_iter=1000)
 
+    # Edited by Maaz: numbers get median imputing + scaling, 0/1 flags get imputing + one-hot encoding
+    # Everything lives in one Pipeline so the imputer/encoder/scaler are fitted on training rows only
     numeric_pipe = Pipeline([
         ("impute", SimpleImputer(strategy="median")),
         ("scale", StandardScaler()),
     ])
+    categorical_pipe = Pipeline([
+        ("impute", SimpleImputer(strategy="most_frequent")),
+        ("onehot", OneHotEncoder(handle_unknown="ignore")),
+    ])
     preprocessor = ColumnTransformer([
-        ("num", numeric_pipe, SAFE_FEATURES),
+        ("num", numeric_pipe, NUMERIC_FEATURES),
+        ("cat", categorical_pipe, CATEGORICAL_FEATURES),
     ])
     return Pipeline([
         ("prep", preprocessor),
